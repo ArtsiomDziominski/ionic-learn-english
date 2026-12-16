@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { getWord, type CourseUnit, type NodeState, type PathNode } from '@/core/course';
 import { plural } from '@/core/dates';
+import { CUSTOM_SECTION_ID } from '@/core/customCourse';
 
 const props = defineProps<{
   node: PathNode;
@@ -15,6 +16,8 @@ const props = defineProps<{
 defineEmits<{ start: []; close: [] }>();
 
 const lesson = computed(() => (props.node.kind === 'chest' ? null : props.node.lesson));
+/** Урок своего раздела «Мои слова» — засчитывается как тренировка. */
+const custom = computed(() => lesson.value?.sectionId === CUSTOM_SECTION_ID);
 
 const title = computed(() => {
   if (props.node.kind === 'review') return 'Повторение юнита';
@@ -30,6 +33,10 @@ const words = computed(() => {
 
 const text = computed(() => {
   if (props.state === 'locked') return 'Пройдите все уроки выше, чтобы открыть этот.';
+  if (custom.value && props.node.kind === 'review') {
+    return props.state === 'current' ? 'Некоторым словам пора на повторение — освежите их.' : 'Все слова повторены вовремя. Можно закрепить ещё раз.';
+  }
+  if (custom.value && props.state === 'done') return 'Все слова урока выучены. Повторите, чтобы закрепить.';
   if (props.node.kind === 'review') return `Закрепите все ${props.unit.words.length} ${plural(props.unit.words.length, 'слово', 'слова', 'слов')} юнита и получите кубок.`;
   const n = lesson.value?.words.length ?? 0;
   if (props.state === 'done') return 'Урок пройден. Повторите, чтобы закрепить слова.';
@@ -38,6 +45,7 @@ const text = computed(() => {
 
 const action = computed(() => {
   if (props.state === 'locked') return null;
+  if (custom.value) return props.state === 'done' ? 'Повторить' : 'Начать';
   if (props.state === 'done') return 'Повторить +5 XP';
   return props.node.kind === 'review' ? 'Начать +20 XP' : 'Начать +10 XP';
 });

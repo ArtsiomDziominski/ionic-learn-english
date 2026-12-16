@@ -6,9 +6,10 @@ import { BIOME_ICONS, type Biome } from '@/art/scenery';
 const props = defineProps<{ unit: CourseUnit; section: CourseSection; biome: Biome; done: number; total: number }>();
 defineEmits<{ guide: [] }>();
 
-const eyebrow = computed(() => (props.section.kind === 'level'
-  ? `${props.biome.name} · раздел ${props.section.number}, ${props.section.badge}`
-  : `${props.biome.name} · тема`));
+const eyebrow = computed(() => {
+  if (props.section.kind === 'level') return `${props.biome.name} · раздел ${props.section.number}, ${props.section.badge}`;
+  return props.section.kind === 'custom' ? `${props.biome.name} · мои слова` : `${props.biome.name} · тема`;
+});
 </script>
 
 <template>

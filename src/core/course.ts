@@ -73,7 +73,8 @@ export interface CourseUnit {
   topic?: string;
 }
 
-export type SectionKind = 'level' | 'topics';
+/** custom — свой раздел «Мои слова», см. core/customCourse.ts. */
+export type SectionKind = 'level' | 'topics' | 'custom';
 
 export interface CourseSection {
   id: string;

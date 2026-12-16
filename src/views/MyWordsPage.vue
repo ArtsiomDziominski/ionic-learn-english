@@ -11,6 +11,9 @@ import { useSEO } from '@/composables/useSEO';
 import PageTopBar from '@/components/PageTopBar.vue';
 import AppSheet from '@/components/ui/AppSheet.vue';
 import LexiMascot from '@/components/ui/LexiMascot.vue';
+import WordPickerSheet from '@/components/WordPickerSheet.vue';
+import { WORD_BANK } from '@/core/course';
+import { CUSTOM_SECTION_ID } from '@/core/customCourse';
 
 const progress = useProgressStore();
 const toast = useToastStore();
@@ -67,6 +70,23 @@ const addWord = (group: WordGroup): void => {
 };
 
 const learnedOf = (group: WordGroup): number => progress.groupLearned(group);
+
+/* ——— Слова из словаря ——— */
+const picking = ref<WordGroup | null>(null);
+
+/* ——— Избранное ——— */
+const favorites = computed(() => progress.state.favorites.filter((id) => WORD_BANK.has(id)));
+const favoritesLearned = computed(() => favorites.value.filter((id) => progress.learnedSet.has(id)).length);
+
+const learnFavorites = (): void => {
+  if (favorites.value.length) router.push('/lesson/learn-favorites');
+};
+
+/** Свой раздел на пути: группы и избранное уроками по 4 слова. */
+const openLevel = (): void => {
+  progress.setSection(CUSTOM_SECTION_ID);
+  router.navigate('/', 'root', 'replace');
+};
 
 /* ——— Шаринг и загрузка ——— */
 const share = async (group: WordGroup): Promise<void> => {
@@ -141,7 +161,21 @@ const learn = (group: WordGroup): void => {
           <LexiMascot view="threeQuarter" mood="talk" :size="104" />
           <div class="grow">
             <h2 class="hero__title">Слова из жизни</h2>
-            <p class="muted">Добавляйте слова из сериалов, книг и с работы. Выученные попадут в общее повторение, а группой можно поделиться файлом.</p>
+            <p class="muted">Добавляйте свои слова и слова из словаря. Группы и избранное — это ваш уровень на пути, а группой можно поделиться файлом.</p>
+          </div>
+        </section>
+
+        <button type="button" class="btn btn--block" @click="openLevel">Учить на пути: уровень «Мои слова»</button>
+
+        <section class="group card">
+          <div class="group__head">
+            <div class="group__toggle grow">
+              <span class="group__name">Избранное</span>
+              <span class="group__meta muted">
+                {{ favorites.length ? `${words(favorites.length)} · выучено ${favoritesLearned}` : 'Отмечайте слова сердечком в словаре' }}
+              </span>
+            </div>
+            <button type="button" class="btn btn--green btn--sm" :disabled="!favorites.length" @click="learnFavorites">Учить</button>
           </div>
         </section>
 
@@ -176,10 +210,12 @@ const learn = (group: WordGroup): void => {
               <button type="submit" class="btn btn--sm" :disabled="!draftWord.trim() || !(draftTranslation.trim() || hint)">Добавить</button>
             </form>
             <p v-if="hint && !draftTranslation" class="add__hint muted">Перевод из словаря: {{ hint }}. Можно оставить или написать свой.</p>
+            <button type="button" class="btn btn--secondary btn--sm" @click="picking = group">Добавить из словаря и избранного</button>
 
             <ul v-if="group.words.length" class="words">
               <li v-for="w in group.words" :key="w.word" class="word">
                 <span class="word__en" lang="en">{{ w.word }}</span>
+                <span v-if="w.id" class="word__tag" title="Слово из словаря курса: прогресс общий с курсом">курс</span>
                 <span class="word__ru grow muted">{{ w.translation }}</span>
                 <button type="button" class="word__del" :aria-label="`Удалить ${w.word}`" @click="progress.removeMyWord(group.id, w.word)">×</button>
               </li>
@@ -194,6 +230,8 @@ const learn = (group: WordGroup): void => {
         </section>
       </div>
     </ion-content>
+
+    <WordPickerSheet :open="!!picking" :group="picking" @close="picking = null" />
 
     <AppSheet :open="!!renaming" label="Переименовать группу" @close="renaming = null">
       <form class="confirm" @submit.prevent="rename">
@@ -316,6 +354,15 @@ const learn = (group: WordGroup): void => {
 .word:last-child { border-bottom: none; }
 
 .word__en { font-weight: 800; }
+
+.word__tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-subtle);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
 
 .word__ru {
   font-size: 0.92rem;

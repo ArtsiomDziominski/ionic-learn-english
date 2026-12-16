@@ -1,8 +1,9 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import {
-  LESSON_BY_ID, UNIT_BY_ID, SECTION_BY_ID, WORD_BANK, getWord, type BankWord,
+  LESSON_BY_ID, UNIT_BY_ID, SECTION_BY_ID, SECTIONS, WORD_BANK, getWord, type BankWord,
 } from '@/core/course';
+import { findCustomLesson } from '@/core/customCourse';
 import {
   buildLearnLesson, buildPractice, buildReviewLesson, retryOf, shuffle, withoutListening,
   type BuildOptions, type Exercise, type PracticeMode,
@@ -10,7 +11,7 @@ import {
 import { useProgressStore, type LessonAnswer, type LessonRewards, type LessonSource } from './progress';
 import { useSpeech } from '@/composables/useSpeech';
 import { useSettingsStore } from './settings';
-import { isMyWordId, myWordId } from '@/core/myWords';
+import { entryWordId, isMyWordId } from '@/core/myWords';
 import { trackEvent } from '@/utils/analytics';
 
 export type LessonPhase = 'answering' | 'correct' | 'wrong' | 'finished';
@@ -136,25 +137,67 @@ export const useLessonStore = defineStore('lesson', () => {
     return begin({ kind: 'path', lessonId }, name, steps);
   }
 
+  /** Слов в своих наборах бывает мало — неверные варианты добираем из A1. */
+  const customPool = (ids: string[]): BankWord[] => poolFor([...ids, ...(SECTIONS[0]?.words ?? [])]);
+
+  const known = (id: string): boolean => !!progress.state.words[id];
+  const byDue = (a: string, b: string): number => progress.state.words[a].due.localeCompare(progress.state.words[b].due);
+
   /**
-   * Урок по своей группе: до 4 новых слов со знакомством плюс
-   * повтор уже выученных из группы. Всё выучено — тренировка
-   * по словам группы, которые пора повторить.
+   * Урок по своему набору слов: до 4 новых слов со знакомством плюс
+   * повтор уже выученных из набора. Всё выучено — тренировка
+   * по словам, которые пора повторить.
    */
-  function startGroup(groupId: string): boolean {
-    const group = progress.findGroup(groupId);
-    if (!group?.words.length) return false;
-    const ids = [...new Set(group.words.map((w) => myWordId(w.word)))];
-    const known = (id: string): boolean => !!progress.state.words[id];
-    const byDue = (a: string, b: string): number => progress.state.words[a].due.localeCompare(progress.state.words[b].due);
+  function startWordSet(list: string[], name: string, mode: PracticeMode): boolean {
+    const ids = [...new Set(list)].filter((id) => WORD_BANK.has(id));
+    if (!ids.length) return false;
     const fresh = ids.filter((id) => !known(id)).slice(0, LESSON_WORDS);
     const learned = ids.filter(known).sort(byDue);
-    buildOptions = { listening: canListen.value, pool: poolFor([...ids, ...progress.currentSection.words]) };
+    buildOptions = { listening: canListen.value, pool: customPool(ids) };
 
     const steps = fresh.length
       ? buildLearnLesson(words(fresh), words(shuffle(learned.slice(0, 6)).slice(0, 2)), known, buildOptions)
-      : buildPractice('mywords', words(learned.slice(0, 8)), buildOptions);
-    return begin({ kind: 'practice', mode: 'mywords' }, group.name, steps);
+      : buildPractice(mode, words(learned.slice(0, 8)), buildOptions);
+    return begin({ kind: 'practice', mode }, name, steps);
+  }
+
+  function startGroup(groupId: string): boolean {
+    const group = progress.findGroup(groupId);
+    if (!group?.words.length) return false;
+    return startWordSet(group.words.map(entryWordId), group.name, 'mywords');
+  }
+
+  /** «Учить избранное»: новые слова из избранного со знакомством. */
+  function startFavorites(): boolean {
+    return startWordSet(progress.state.favorites, 'Избранное', 'favorites');
+  }
+
+  /**
+   * Урок своего раздела «Мои слова». Засчитывается как тренировка:
+   * жизни не тратятся, а повторное прохождение не даёт награду
+   * за первый урок — слова в группах меняются, уроки не хранятся.
+   */
+  function startCustomLesson(lessonId: string): boolean {
+    const found = findCustomLesson(progress.customSection, lessonId);
+    if (!found) return false;
+    const { lesson, unit } = found;
+    const mode: PracticeMode = unit.id === 'c-fav' ? 'favorites' : 'mywords';
+    buildOptions = { listening: canListen.value, pool: customPool(unit.words) };
+
+    let steps: Exercise[];
+    if (lesson.kind === 'review') {
+      // Сначала слова, которые пора повторить
+      const learned = unit.words.filter(known).sort(byDue);
+      steps = buildReviewLesson(words(learned.length ? learned : unit.words), buildOptions);
+    } else {
+      const lessonSet = new Set(lesson.words);
+      const others = unit.words.filter((id) => !lessonSet.has(id) && known(id));
+      const due = others.filter(progress.isDue);
+      const review = words([...due, ...shuffle(others.filter((id) => !progress.isDue(id)))].slice(0, 2));
+      steps = buildLearnLesson(words(lesson.words), review, known, buildOptions);
+    }
+    const name = lesson.kind === 'review' ? `${unit.title}: повторение` : `${unit.title}: урок ${lesson.index + 1}`;
+    return begin({ kind: 'practice', mode }, name, steps);
   }
 
   /** Слова для тренировки; null — их пока недостаточно. */
@@ -342,6 +385,8 @@ export const useLessonStore = defineStore('lesson', () => {
     startPathLesson,
     startPractice,
     startGroup,
+    startFavorites,
+    startCustomLesson,
     acknowledgeIntro,
     submit,
     skipListening,

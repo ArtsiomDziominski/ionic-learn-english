@@ -10,6 +10,7 @@
 import { addDays, dayKey, daysBetween, isDayKey } from './dates';
 import { CHEST_IDS, DEFAULT_SECTION_ID, LESSON_BY_ID, SECTION_BY_ID, WORD_BANK } from './course';
 import { groupWordIds, isMyWordId, mergeGroups, sanitizeGroups, type WordGroup } from './myWords';
+import { CUSTOM_SECTION_ID } from './customCourse';
 
 export const PROGRESS_SCHEMA = 'slova-day.progress';
 export const PROGRESS_VERSION = 1;
@@ -358,7 +359,9 @@ export function sanitizeProgress(input: unknown, now: Date = new Date()): Progre
   }
 
   const lastDay = isDayKey(streak.lastDay) ? streak.lastDay : null;
-  const sectionId = typeof input.sectionId === 'string' && SECTION_BY_ID.has(input.sectionId) ? input.sectionId : DEFAULT_SECTION_ID;
+  const sectionId = typeof input.sectionId === 'string' && (SECTION_BY_ID.has(input.sectionId) || input.sectionId === CUSTOM_SECTION_ID)
+    ? input.sectionId
+    : DEFAULT_SECTION_ID;
   const goal = num(input.dailyGoal, DEFAULT_DAILY_GOAL, 1, 500);
 
   return {

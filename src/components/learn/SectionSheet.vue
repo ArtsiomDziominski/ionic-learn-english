@@ -10,12 +10,17 @@ const emit = defineEmits<{ close: []; select: [id: string] }>();
 
 const progress = useProgressStore();
 
-const rows = computed(() =>
-  SECTIONS.map((s) => {
+const rows = computed(() => {
+  const course = SECTIONS.map((s) => {
     const ids = sectionLessonIds(s);
     const done = ids.filter((id) => progress.isLessonDone(id)).length;
     return { s, done, total: ids.length };
-  }));
+  });
+  // Свой раздел меняется вместе с группами — считаем выученные слова, а не уроки
+  const custom = progress.customSection;
+  const learned = custom.words.filter((id) => progress.learnedSet.has(id)).length;
+  return [...course, { s: custom, done: learned, total: custom.words.length }];
+});
 
 const pick = (id: string): void => {
   emit('select', id);
@@ -35,10 +40,10 @@ const pick = (id: string): void => {
           :class="{ 'item--active': s.id === progress.state.sectionId }"
           @click="pick(s.id)"
         >
-          <span class="item__badge" :class="{ 'item__badge--topics': s.kind === 'topics' }">{{ s.kind === 'topics' ? 'Т' : s.badge }}</span>
+          <span class="item__badge" :class="{ 'item__badge--topics': s.kind === 'topics', 'item__badge--custom': s.kind === 'custom' }">{{ s.kind === 'topics' ? 'Т' : s.badge }}</span>
           <span class="item__body">
             <span class="item__title">{{ s.title }} <small>{{ s.english }}</small></span>
-            <span class="item__sub">{{ s.subtitle }}</span>
+            <span class="item__sub">{{ s.kind === 'custom' && !total ? 'Свои слова, слова из словаря и избранное' : s.subtitle }}</span>
             <ProgressBar :value="total ? done / total : 0" :height="10" :shine="false" />
           </span>
           <span class="item__count nums">{{ done }}/{{ total }}</span>
@@ -90,6 +95,7 @@ const pick = (id: string): void => {
 }
 
 .item__badge--topics { background: var(--teal); }
+.item__badge--custom { background: var(--pink); font-size: 1.3rem; }
 
 .item__body {
   display: flex;

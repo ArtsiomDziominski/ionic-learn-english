@@ -7,6 +7,11 @@
  * с id вида «my:word». Так уроки, повторение, словарь ошибок
  * и избранное работают с ними так же, как со словами курса.
  *
+ * В группу можно добавить и слово из словаря курса: у такого
+ * слова есть id из банка курса, и прогресс у него общий с курсом.
+ * Слово и перевод хранятся и у него — старая версия приложения,
+ * не знающая поля id, прочитает его как обычное своё слово.
+ *
  * Группой можно поделиться отдельным JSON-файлом: внутри только
  * название и пары «слово — перевод», без прогресса ученика.
  */
@@ -15,6 +20,8 @@ import { WORD_BANK, type BankWord } from './course';
 export interface MyWord {
   word: string;
   translation: string;
+  /** id слова из словаря курса; нет — слово своё («my:word»). */
+  id?: string;
 }
 
 export interface WordGroup {
@@ -43,6 +50,13 @@ const clean = (v: unknown, max: number): string =>
 export const myWordId = (word: string): string => MY_PREFIX + word.trim().toLowerCase();
 export const isMyWordId = (id: string): boolean => id.startsWith(MY_PREFIX);
 
+/** Ссылка на слово курса — только на настоящее слово курса, не на своё. */
+const isCourseWordId = (id: unknown): id is string =>
+  typeof id === 'string' && !isMyWordId(id) && WORD_BANK.has(id);
+
+/** id слова группы в банке: слово курса или своё. */
+export const entryWordId = (w: MyWord): string => (w.id && !isMyWordId(w.id) ? w.id : myWordId(w.word));
+
 export const newGroupId = (): string =>
   `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -61,6 +75,8 @@ function cleanWords(input: unknown): MyWord[] {
     if (!isObj(item)) continue;
     const w = cleanWord(item.word, item.translation);
     if (!w) continue;
+    // Слово курса, которого больше нет в словаре, остаётся своим словом
+    if (isCourseWordId(item.id)) w.id = item.id;
     const key = w.word.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -90,11 +106,17 @@ export function sanitizeGroups(input: unknown, nowIso: string): WordGroup[] {
   return out;
 }
 
-/** Все id слов из групп. */
+/** Все id слов из групп: и свои, и слова курса. */
 export function groupWordIds(groups: WordGroup[]): Set<string> {
   const ids = new Set<string>();
-  for (const g of groups) for (const w of g.words) ids.add(myWordId(w.word));
+  for (const g of groups) for (const w of g.words) ids.add(entryWordId(w));
   return ids;
+}
+
+/** Слово курса для группы: слово и основной перевод из словаря. */
+export function courseEntry(id: string): MyWord | null {
+  const w = isCourseWordId(id) ? WORD_BANK.get(id) : undefined;
+  return w ? { word: w.word, translation: w.translation, id } : null;
 }
 
 /** Слияние групп с двух устройств: группы по id, слова объединяются. */
@@ -126,6 +148,8 @@ export function syncMyWords(groups: WordGroup[]): void {
   registered.clear();
   for (const g of groups) {
     for (const w of g.words) {
+      // Слова курса уже есть в банке
+      if (w.id && !isMyWordId(w.id)) continue;
       const id = myWordId(w.word);
       if (registered.has(id)) continue;
       const entry: BankWord = { id, word: w.word, translations: meanings(w.translation), translation: w.translation, tags: ['my'] };

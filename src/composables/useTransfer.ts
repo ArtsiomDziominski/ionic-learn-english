@@ -4,7 +4,6 @@ import { useToastStore } from '@/store/toast';
 import { buildProgressFile, parseProgressFile, progressFileName, serializeProgressFile, type ImportResult } from '@/core/transfer';
 import { pickTextFile, saveFile, shareFile, shareText, type ShareOutcome } from '@/core/share';
 import { renderShareCard } from '@/core/shareCard';
-import { getSection } from '@/core/course';
 import { plural } from '@/core/dates';
 import { trackEvent } from '@/utils/analytics';
 
@@ -80,7 +79,7 @@ export function useTransfer() {
       streak: progress.streak,
       xp: s.xpTotal,
       words,
-      level: getSection(s.sectionId).badge,
+      level: progress.currentSection.badge,
     });
     const text = `Учу английский на learnenglisheasy.ru: ${progress.streak} ${plural(progress.streak, 'день', 'дня', 'дней')} подряд, ${words} ${plural(words, 'слово', 'слова', 'слов')} и ${s.xpTotal} XP!`;
     try {
