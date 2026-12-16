@@ -3,9 +3,10 @@ import { computed, nextTick, onMounted, ref, watch, type ComponentPublicInstance
 import { IonContent, IonHeader, IonPage, onIonViewDidEnter, useIonRouter } from '@ionic/vue';
 import { storeToRefs } from 'pinia';
 import {
-  SECTIONS, sectionNodeStates, firstOpenLesson,
+  SECTIONS, sectionNodeStates,
   type CourseUnit, type NodeState, type PathNode as PathNodeT,
 } from '@/core/course';
+import { customNodeStates } from '@/core/customCourse';
 import type { LexiMood, LexiView } from '@/art/lexi';
 import { biomeAt, edgeArt, sceneArt, seedOf } from '@/art/scenery';
 import { useProgressStore } from '@/store/progress';
@@ -40,7 +41,7 @@ type ScrollHost = HTMLElement & {
 const progress = useProgressStore();
 const router = useIonRouter();
 const { play } = useSound();
-const { state, currentSection: section, streakNotice, hearts, heartsEnabled } = storeToRefs(progress);
+const { state, currentSection: section, isCustomSection: isCustom, streakNotice, hearts, heartsEnabled } = storeToRefs(progress);
 
 const content = ref<InstanceType<typeof IonContent> | null>(null);
 const panel = ref<Panel>(null);
@@ -51,8 +52,10 @@ const heartsReason = ref<string | undefined>(undefined);
 
 /* ——— Состояние пути ——————————————————————————————————————— */
 
-const states = computed(() =>
-  sectionNodeStates(section.value, progress.isLessonDone, progress.isChestOpen));
+/* Свой раздел строится из групп на лету: пройденность — по выученным словам */
+const states = computed(() => (isCustom.value
+  ? customNodeStates(section.value, (id) => progress.learnedSet.has(id), progress.isDue)
+  : sectionNodeStates(section.value, progress.isLessonDone, progress.isChestOpen)));
 
 const stateOf = (id: string): NodeState => states.value.get(id) ?? 'locked';
 
@@ -77,7 +80,7 @@ const hintShift = (unit: CourseUnit, index: number): number => {
 
 const unitStats = (unit: CourseUnit): { done: number; total: number } => {
   const lessons = unit.nodes.filter((n) => n.kind !== 'chest');
-  return { done: lessons.filter((n) => progress.isLessonDone(n.id)).length, total: lessons.length };
+  return { done: lessons.filter((n) => stateOf(n.id) === 'done').length, total: lessons.length };
 };
 
 /* Лекси стоит у пути в каждом юните — в разных ракурсах и позах */
@@ -236,7 +239,8 @@ async function revealPopover(): Promise<void> {
 
 const start = (node: PathNodeT): void => {
   if (node.kind === 'chest') return;
-  if (heartsEnabled.value && hearts.value <= 0) {
+  // Уроки своего раздела — тренировка: жизни на них не тратятся
+  if (!isCustom.value && heartsEnabled.value && hearts.value <= 0) {
     heartsReason.value = 'Чтобы начать урок, нужна хотя бы одна жизнь.';
     panel.value = 'hearts';
     trackEvent('out_of_hearts', { place: 'path' });
@@ -269,11 +273,27 @@ const currentId = computed(() => {
   return null;
 });
 
-const sectionDone = computed(() => !firstOpenLesson(section.value, progress.isLessonDone));
+const sectionDone = computed(() => section.value.units.length > 0
+  && section.value.units.every((u) => u.nodes.every((n) => n.kind === 'chest' || stateOf(n.id) === 'done')));
 const nextSection = computed(() => {
   const i = SECTIONS.findIndex((s) => s.id === section.value.id);
-  return SECTIONS[i + 1] ?? null;
+  return i >= 0 ? SECTIONS[i + 1] ?? null : null;
 });
+
+const outroTitle = computed(() => {
+  if (isCustom.value) return sectionDone.value ? 'Все слова выучены!' : 'Добавляйте свои слова';
+  return sectionDone.value ? 'Раздел пройден!' : 'Впереди ещё много интересного';
+});
+
+const outroText = computed(() => {
+  if (isCustom.value) return 'Новые слова из сериалов, книг и словаря появятся здесь новыми уроками.';
+  return nextSection.value ? `Следующий раздел — ${nextSection.value.title}.` : 'Это последний раздел курса.';
+});
+
+const openMyWords = (): void => {
+  selected.value = null;
+  router.push('/my-words');
+};
 
 async function scrollToCurrent(smooth = true): Promise<void> {
   await nextTick();
@@ -340,6 +360,19 @@ onIonViewDidEnter(() => {
           </div>
 
           <DailyCard @quests="openPanel('quests')" />
+
+          <section v-if="isCustom" class="end custom-intro">
+            <LexiMascot view="threeQuarter" :mood="section.units.length ? 'read' : 'think'" :size="96" />
+            <div class="grow">
+              <h3>{{ section.units.length ? 'Мои слова' : 'Здесь пока пусто' }}</h3>
+              <p class="end__text">
+                {{ section.units.length
+                  ? 'Ваши группы и избранное — уроки по 4 слова. Кубок загорается, когда словам пора на повторение.'
+                  : 'Создайте группу и добавьте свои слова или слова из словаря. Слова с сердечком в словаре попадут сюда сами.' }}
+              </p>
+              <button type="button" class="end__btn" @click="openMyWords">{{ section.units.length ? 'Изменить слова' : 'Добавить слова' }}</button>
+            </div>
+          </section>
 
           <section
             v-for="(unit, unitIndex) in section.units"
@@ -413,11 +446,10 @@ onIonViewDidEnter(() => {
             <section class="end">
               <LexiMascot :mood="sectionDone ? 'cheer' : 'happy'" :size="110" />
               <div class="grow">
-                <h3>{{ sectionDone ? 'Раздел пройден!' : 'Впереди ещё много интересного' }}</h3>
-                <p class="end__text">
-                  {{ nextSection ? `Следующий раздел — ${nextSection.title}.` : 'Это последний раздел курса.' }}
-                </p>
-                <button v-if="nextSection" type="button" class="end__btn" @click="changeSection(nextSection.id)">
+                <h3>{{ outroTitle }}</h3>
+                <p class="end__text">{{ outroText }}</p>
+                <button v-if="isCustom" type="button" class="end__btn" @click="openMyWords">Мои слова</button>
+                <button v-else-if="nextSection" type="button" class="end__btn" @click="changeSection(nextSection.id)">
                   Перейти: {{ nextSection.badge }}
                 </button>
               </div>
@@ -639,6 +671,11 @@ onIonViewDidEnter(() => {
   font-family: var(--font-display);
   font-size: 1.05rem;
   font-weight: 700;
+}
+
+.custom-intro {
+  position: relative;
+  z-index: 2;
 }
 
 .end__text {

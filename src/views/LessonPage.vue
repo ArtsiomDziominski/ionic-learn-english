@@ -10,6 +10,7 @@ import { useSound } from '@/composables/useSound';
 import { hapticError, hapticSuccess } from '@/composables/useHaptics';
 import { trackEvent } from '@/utils/analytics';
 import type { ExerciseType, PracticeMode } from '@/core/lessonBuilder';
+import { isCustomLessonId } from '@/core/customCourse';
 import LessonHeader from '@/components/lesson/LessonHeader.vue';
 import LessonFooter from '@/components/lesson/LessonFooter.vue';
 import LessonComplete from '@/components/lesson/LessonComplete.vue';
@@ -54,7 +55,11 @@ function start(): void {
     ? lesson.startPractice(id.slice('practice-'.length) as PracticeMode)
     : id.startsWith('group-')
       ? lesson.startGroup(id.slice('group-'.length))
-      : lesson.startPathLesson(id);
+      : id === 'learn-favorites'
+        ? lesson.startFavorites()
+        : isCustomLessonId(id)
+          ? lesson.startCustomLesson(id)
+          : lesson.startPathLesson(id);
   ready.value = false;
   if (!ok) {
     toast.show('Этот урок пока недоступен', 'error');

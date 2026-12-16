@@ -14,9 +14,10 @@ import { applyQuestEvent, generateDailyQuests, isQuestDone, questTitle } from '@
 import { achievementViews, metricsOf, newlyEarned, tierReward, type AchievementIcon } from '@/core/achievements';
 import { migrateLegacy } from '@/core/legacy';
 import {
-  MAX_GROUP_WORDS, MAX_GROUPS, MAX_NAME_LEN, cleanWord, groupWordIds, isMyWordId, myWordId, newGroupId, syncMyWords,
-  type MyWord, type WordGroup,
+  MAX_GROUP_WORDS, MAX_GROUPS, MAX_NAME_LEN, cleanWord, courseEntry, entryWordId, groupWordIds, isMyWordId, newGroupId,
+  syncMyWords, type MyWord, type WordGroup,
 } from '@/core/myWords';
+import { CUSTOM_SECTION_ID, buildCustomSection } from '@/core/customCourse';
 import type { ExerciseType, PracticeMode } from '@/core/lessonBuilder';
 import { getStorageItem, getStorageJSON } from '@/utils/util';
 import { useSettingsStore } from './settings';
@@ -149,7 +150,14 @@ export const useProgressStore = defineStore('progress', () => {
   const isLessonDone = (id: string): boolean => id in state.value.lessons;
   const isChestOpen = (id: string): boolean => state.value.chests.includes(id);
 
-  const currentSection = computed(() => getSection(state.value.sectionId));
+  /** Свой раздел «Мои слова»: группы и избранное. */
+  const customSection = computed(() => buildCustomSection(state.value.groups, state.value.favorites));
+  const isCustomSection = computed(() => state.value.sectionId === CUSTOM_SECTION_ID);
+  const currentSection = computed(() => (isCustomSection.value ? customSection.value : getSection(state.value.sectionId)));
+  const isDue = (id: string): boolean => {
+    const w = state.value.words[id];
+    return !!w && w.due <= today.value;
+  };
 
   const unitsCompleted = computed(() =>
     SECTIONS.reduce((sum, s) => sum + s.units.filter((u) => isLessonDone(`${u.id}-review`)).length, 0));
@@ -401,7 +409,7 @@ export const useProgressStore = defineStore('progress', () => {
   };
 
   const setSection = (id: string): void => {
-    state.value.sectionId = getSection(id).id;
+    state.value.sectionId = id === CUSTOM_SECTION_ID ? id : getSection(id).id;
     touch();
     trackEvent('section_change', { section: state.value.sectionId });
   };
@@ -460,18 +468,41 @@ export const useProgressStore = defineStore('progress', () => {
     touch();
   };
 
-  /** Добавляет слово в группу. Возвращает текст ошибки или null. */
-  const addMyWord = (groupId: string, word: string, translation: string): string | null => {
-    const group = findGroup(groupId);
-    if (!group) return 'Группа не найдена';
-    const pair = cleanWord(word, translation);
-    if (!pair) return 'Заполните слово и перевод';
+  const pushWord = (group: WordGroup, pair: MyWord): string | null => {
     if (group.words.some((w) => w.word.toLowerCase() === pair.word.toLowerCase())) return 'Это слово уже есть в группе';
     if (group.words.length >= MAX_GROUP_WORDS) return `В группе может быть до ${MAX_GROUP_WORDS} слов`;
     group.words.push(pair);
     touch();
     return null;
   };
+
+  /**
+   * Добавляет слово в группу. Возвращает текст ошибки или null.
+   * Слово из словаря курса с переводом из словаря становится словом
+   * курса — с общим прогрессом; со своим переводом — своим словом.
+   */
+  const addMyWord = (groupId: string, word: string, translation: string): string | null => {
+    const group = findGroup(groupId);
+    if (!group) return 'Группа не найдена';
+    const pair = cleanWord(word, translation);
+    if (!pair) return 'Заполните слово и перевод';
+    const course = courseEntry(pair.word.toLowerCase());
+    return pushWord(group, course && course.translation === pair.translation ? course : pair);
+  };
+
+  /** Добавляет в группу слово из банка: курса или своё из другой группы. */
+  const addBankWord = (groupId: string, id: string): string | null => {
+    const group = findGroup(groupId);
+    if (!group) return 'Группа не найдена';
+    const bank = WORD_BANK.get(id);
+    if (!bank) return 'Слово не найдено';
+    const entry = courseEntry(id) ?? cleanWord(bank.word, bank.translation);
+    if (!entry) return 'Слово не найдено';
+    return pushWord(group, entry);
+  };
+
+  /** Есть ли слово банка в группе. */
+  const groupHas = (group: WordGroup, id: string): boolean => group.words.some((w) => entryWordId(w) === id);
 
   const removeMyWord = (groupId: string, word: string): void => {
     const group = findGroup(groupId);
@@ -483,7 +514,7 @@ export const useProgressStore = defineStore('progress', () => {
 
   /** Сколько слов группы уже выучено. */
   const groupLearned = (group: WordGroup): number =>
-    group.words.filter((w) => !!state.value.words[myWordId(w.word)]).length;
+    group.words.filter((w) => !!state.value.words[entryWordId(w)]).length;
 
   /* ——— Перенос ——————————————————————————————————————————————— */
 
@@ -538,6 +569,9 @@ export const useProgressStore = defineStore('progress', () => {
     weakIds,
     favoritesSet,
     currentSection,
+    customSection,
+    isCustomSection,
+    isDue,
     unitsCompleted,
     achievements,
     quests,
@@ -558,6 +592,8 @@ export const useProgressStore = defineStore('progress', () => {
     renameGroup,
     deleteGroup,
     addMyWord,
+    addBankWord,
+    groupHas,
     removeMyWord,
     groupLearned,
     setName,

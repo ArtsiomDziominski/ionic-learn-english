@@ -6,7 +6,6 @@ import { Capacitor } from '@capacitor/core';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { useProgressStore } from '@/store/progress';
 import { useToastStore } from '@/store/toast';
-import { getSection } from '@/core/course';
 import { formatDayLong } from '@/core/dates';
 import type { GameIconName } from '@/art/icons';
 import PageTopBar from '@/components/PageTopBar.vue';
@@ -29,7 +28,7 @@ const nameInput = ref<HTMLInputElement | null>(null);
 const avatarSheet = ref(false);
 const showAllAchievements = ref(false);
 
-const section = computed(() => getSection(state.value.sectionId));
+const section = computed(() => progress.currentSection);
 
 const stats = computed<Array<{ icon: GameIconName; value: number; label: string; color: string }>>(() => [
   { icon: 'flame', value: streak.value, label: 'Серия дней', color: 'var(--orange)' },
